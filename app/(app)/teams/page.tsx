@@ -113,6 +113,9 @@ export default function TeamsPage() {
   // Export
   const [exportingTeamId, setExportingTeamId] = useState<string | null>(null)
 
+  // Archived teams
+  const [showArchived, setShowArchived] = useState(false)
+
   // Calendar share
   const [sharingCalendarId, setSharingCalendarId] = useState<string | null>(null)
   const [calendarShareMsg, setCalendarShareMsg]   = useState<Record<string, string>>({})
@@ -180,6 +183,13 @@ export default function TeamsPage() {
     setSendingPacketTeamId(null)
     setPacketMsg(prev => ({ ...prev, [team.id]: `✓ Sent to ${sent} of ${eligible.length}` }))
     setTimeout(() => setPacketMsg(prev => ({ ...prev, [team.id]: '' })), 5000)
+  }
+
+  async function handleArchiveTeam(team: Team) {
+    const action = team.is_archived ? 'unarchive' : 'archive'
+    if (!confirm(`${action === 'archive' ? 'Archive' : 'Unarchive'} ${team.name}?`)) return
+    const updated = await upsertTeam({ id: team.id, name: team.name, is_archived: !team.is_archived })
+    setTeams(prev => prev.map(t => t.id === team.id ? { ...t, is_archived: updated.is_archived } : t))
   }
 
   useEffect(() => {
@@ -376,7 +386,16 @@ export default function TeamsPage() {
 
       {/* Scrollable team cards */}
       <div className="flex flex-col gap-3 px-5 pb-4">
-        {teams.map(team => {
+        {teams.some(t => t.is_archived) && (
+          <button
+            onClick={() => setShowArchived(v => !v)}
+            className="text-xs font-semibold uppercase tracking-wider text-left"
+            style={{ color: '#9B968A' }}
+          >
+            {showArchived ? '▾ Hide Archived' : '▸ Show Archived'}
+          </button>
+        )}
+        {teams.filter(t => showArchived ? true : !t.is_archived).map(team => {
           const teamPlayers = playersForTeam(team.id)
           const active = teamPlayers.filter(p => ACTIVE_STATUSES.includes(p.status))
           const isOpen = expanded[team.id]
@@ -385,7 +404,7 @@ export default function TeamsPage() {
             <div
               key={team.id}
               className="rounded-xl overflow-hidden"
-              style={{ background: '#fff', boxShadow: '0 1px 2px rgba(21,21,26,0.06), 0 4px 14px rgba(21,21,26,0.06)', borderLeft: '4px solid #0A0A0A' }}
+              style={{ background: team.is_archived ? '#F6F3EE' : '#fff', boxShadow: '0 1px 2px rgba(21,21,26,0.06), 0 4px 14px rgba(21,21,26,0.06)', borderLeft: `4px solid ${team.is_archived ? '#9B968A' : '#0A0A0A'}`, opacity: team.is_archived ? 0.7 : 1 }}
             >
               {/* Team header row */}
               <div className="px-3 py-3">
@@ -418,6 +437,10 @@ export default function TeamsPage() {
                   <button onClick={() => openEditTeam(team)}
                     className="text-xs px-2 py-1 rounded shrink-0" style={{ color: '#6F6B62' }}>
                     Edit
+                  </button>
+                  <button onClick={() => handleArchiveTeam(team)}
+                    className="text-xs px-2 py-1 rounded shrink-0" style={{ color: team.is_archived ? '#2F8F54' : '#D98E04' }}>
+                    {team.is_archived ? 'Unarchive' : 'Archive'}
                   </button>
                   <button onClick={() => handleDeleteTeam(team)}
                     className="text-xs px-2 py-1 rounded shrink-0" style={{ color: '#E05A3A' }}>

@@ -13,6 +13,7 @@ export type Team = {
   photo_url: string | null
   docuseal_template_id: string | null
   calendar_url: string | null
+  is_archived: boolean
   created_at: string
   updated_at: string
 }
