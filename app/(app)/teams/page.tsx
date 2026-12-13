@@ -238,27 +238,37 @@ export default function TeamsPage() {
   async function handleSaveTeam() {
     if (!teamName.trim()) return
     setSavingTeam(true)
-    const saved = await upsertTeam({
-      ...(editTeam ? { id: editTeam.id } : {}),
-      name: teamName.trim(), division: teamDivision.trim() || null,
-      docuseal_template_id: teamTemplateId.trim() || null,
-      calendar_url: teamCalendarUrl.trim() || null,
-    })
-    if (mascotFile) {
-      const url = await uploadTeamMascot(saved.id, mascotFile)
-      await upsertTeam({ id: saved.id, name: saved.name, photo_url: url })
-      saved.photo_url = url
-    } else if (clearMascot) {
-      await upsertTeam({ id: saved.id, name: saved.name, photo_url: null })
-      saved.photo_url = null
+    try {
+      const saved = await upsertTeam({
+        ...(editTeam ? { id: editTeam.id } : {}),
+        name: teamName.trim(), division: teamDivision.trim() || null,
+        docuseal_template_id: teamTemplateId.trim() || null,
+        calendar_url: teamCalendarUrl.trim() || null,
+      })
+      if (mascotFile) {
+        try {
+          const url = await uploadTeamMascot(saved.id, mascotFile)
+          await upsertTeam({ id: saved.id, name: saved.name, photo_url: url })
+          saved.photo_url = url
+        } catch (e: any) {
+          alert(`Team saved but photo upload failed: ${e.message}`)
+        }
+      } else if (clearMascot) {
+        await upsertTeam({ id: saved.id, name: saved.name, photo_url: null })
+        saved.photo_url = null
+      }
+      setTeams(prev => {
+        const idx = prev.findIndex(t => t.id === saved.id)
+        if (idx >= 0) { const next = [...prev]; next[idx] = saved; return next }
+        return [...prev, saved].sort((a, b) => a.name.localeCompare(b.name))
+      })
+      setExpanded(prev => ({ ...prev, [saved.id]: true }))
+      setShowTeamModal(false)
+    } catch (e: any) {
+      alert(`Failed to save team: ${e.message}`)
+    } finally {
+      setSavingTeam(false)
     }
-    setTeams(prev => {
-      const idx = prev.findIndex(t => t.id === saved.id)
-      if (idx >= 0) { const next = [...prev]; next[idx] = saved; return next }
-      return [...prev, saved].sort((a, b) => a.name.localeCompare(b.name))
-    })
-    setExpanded(prev => ({ ...prev, [saved.id]: true }))
-    setSavingTeam(false); setShowTeamModal(false)
   }
 
   async function handleDeleteTeam(team: Team) {
