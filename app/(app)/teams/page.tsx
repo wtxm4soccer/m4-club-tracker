@@ -117,6 +117,10 @@ export default function TeamsPage() {
   const [sharingCalendarId, setSharingCalendarId] = useState<string | null>(null)
   const [calendarShareMsg, setCalendarShareMsg]   = useState<Record<string, string>>({})
 
+  // Doc packet bulk send
+  const [sendingPacketTeamId, setSendingPacketTeamId] = useState<string | null>(null)
+  const [packetMsg, setPacketMsg]                     = useState<Record<string, string>>({})
+
   async function handleShareCalendarToAll(team: Team) {
     if (!team.calendar_url) { alert('No calendar URL set for this team. Edit the team to add one.'); return }
     const eligible = playersForTeam(team.id).filter(p => ACTIVE_STATUSES.includes(p.status) && (p.parent_email || p.parent2_email))
@@ -148,6 +152,34 @@ export default function TeamsPage() {
     setSharingCalendarId(null)
     setCalendarShareMsg(prev => ({ ...prev, [team.id]: `✓ Sent to ${sent} of ${totalEmails}` }))
     setTimeout(() => setCalendarShareMsg(prev => ({ ...prev, [team.id]: '' })), 5000)
+  }
+
+  async function handleSendDocPacketToAll(team: Team) {
+    if (!team.docuseal_template_id) { alert('No DocuSeal template linked to this team. Edit the team to add one.'); return }
+    const eligible = playersForTeam(team.id).filter(p => p.status === 'Confirmed' && p.parent_email)
+    if (!eligible.length) { alert('No confirmed players with a parent email on file.'); return }
+    if (!confirm(`Send the document packet to ${eligible.length} player${eligible.length > 1 ? 's' : ''}?`)) return
+    setSendingPacketTeamId(team.id)
+    let sent = 0
+    for (const p of eligible) {
+      try {
+        const res = await fetch('/api/docuseal/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            templateId:  team.docuseal_template_id,
+            playerName:  `${p.first_name} ${p.last_name}`,
+            playerDob:   p.dob ?? '',
+            parentName:  p.parent_name ?? '',
+            parentEmail: p.parent_email,
+          }),
+        })
+        if (res.ok) sent++
+      } catch { /* continue on individual failures */ }
+    }
+    setSendingPacketTeamId(null)
+    setPacketMsg(prev => ({ ...prev, [team.id]: `✓ Sent to ${sent} of ${eligible.length}` }))
+    setTimeout(() => setPacketMsg(prev => ({ ...prev, [team.id]: '' })), 5000)
   }
 
   useEffect(() => {
@@ -478,6 +510,23 @@ export default function TeamsPage() {
                       {calendarShareMsg[team.id] && (
                         <p className="text-xs text-center mt-1 font-semibold" style={{ color: '#2F8F54' }}>
                           {calendarShareMsg[team.id]}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {team.docuseal_template_id && (
+                    <div className="pb-2">
+                      <button
+                        onClick={() => handleSendDocPacketToAll(team)}
+                        disabled={sendingPacketTeamId === team.id}
+                        className="w-full py-2 rounded-lg text-xs font-semibold uppercase tracking-wider border disabled:opacity-50"
+                        style={{ borderColor: '#2C3A52', color: '#2C3A52' }}
+                      >
+                        {sendingPacketTeamId === team.id ? 'Sending…' : '📄 Send Doc Packet to All'}
+                      </button>
+                      {packetMsg[team.id] && (
+                        <p className="text-xs text-center mt-1 font-semibold" style={{ color: '#2F8F54' }}>
+                          {packetMsg[team.id]}
                         </p>
                       )}
                     </div>
