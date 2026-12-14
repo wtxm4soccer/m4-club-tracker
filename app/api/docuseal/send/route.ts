@@ -21,6 +21,11 @@ export async function POST(req: NextRequest) {
           'Parent Full Name': parentName ?? '',
         },
       },
+      {
+        role: 'Club',
+        email: 'wtxm4soccer@gmail.com',
+        name: 'M4 Soccer Academy',
+      },
     ],
   }
 
