@@ -117,6 +117,7 @@ export default function CoachesPage() {
   const [agreementMsg, setAgreementMsg] = useState<Record<string, string>>({})
   const [inviting, setInviting] = useState<string | null>(null)
   const [inviteMsg, setInviteMsg] = useState<Record<string, string>>({})
+  const [revoking, setRevoking] = useState<string | null>(null)
   const [resetting, setResetting] = useState<string | null>(null)
   const [resetMsg, setResetMsg] = useState<Record<string, string>>({})
 
@@ -137,6 +138,24 @@ export default function CoachesPage() {
     } else {
       const data = await res.json()
       alert(`Failed to send invite: ${data.error ?? 'Unknown error'}`)
+    }
+  }
+
+  async function handleRevokeCoach(coach: Coach) {
+    if (!confirm(`Revoke app access for ${coach.first_name} ${coach.last_name}? They won't be able to sign in. Their coach record stays, and sending a new invite restores access.`)) return
+    setRevoking(coach.id)
+    const res = await fetch('/api/auth/revoke-coach', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ coachId: coach.id }),
+    })
+    setRevoking(null)
+    if (res.ok) {
+      setInviteMsg(prev => ({ ...prev, [coach.id]: 'Access revoked' }))
+      setTimeout(() => setInviteMsg(prev => ({ ...prev, [coach.id]: '' })), 4000)
+    } else {
+      const data = await res.json()
+      alert(`Failed: ${data.error ?? 'Unknown error'}`)
     }
   }
 
@@ -377,6 +396,14 @@ export default function CoachesPage() {
                       >
                         {resetting === coach.id ? 'Sending…' :
                          resetMsg[coach.id] ? resetMsg[coach.id] : '🔑 Reset PW'}
+                      </button>
+                      <button
+                        onClick={() => handleRevokeCoach(coach)}
+                        disabled={revoking === coach.id}
+                        className="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold uppercase disabled:opacity-50"
+                        style={{ background: '#FEE2E2', color: '#DC2626', border: '1px solid #DC262630' }}
+                      >
+                        {revoking === coach.id ? 'Revoking…' : '⛔ Revoke'}
                       </button>
                     </div>
                   </div>

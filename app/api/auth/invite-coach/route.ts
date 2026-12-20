@@ -72,5 +72,8 @@ export async function POST(req: NextRequest) {
   // Upsert profile (handles re-invites)
   await admin.from('profiles').upsert({ id: linkData.user.id, role: profileRole, coach_id: coachId })
 
+  // Re-inviting restores a login that was previously revoked
+  await admin.auth.admin.updateUserById(linkData.user.id, { ban_duration: 'none' })
+
   return NextResponse.json({ ok: true })
 }
