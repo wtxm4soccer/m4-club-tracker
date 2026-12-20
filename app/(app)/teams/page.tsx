@@ -15,8 +15,9 @@ import PlayerForm from '@/components/PlayerForm'
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 
 type ParsedPlayer = {
-  first_name: string; last_name: string; dob: string | null
+  first_name: string; last_name: string; dob: string | null; number: string | null
   parent_name: string | null; parent_phone: string | null; parent_email: string | null
+  parent2_name: string | null; parent2_phone: string | null; parent2_email: string | null
   emergency_contact: string | null; emergency_phone: string | null
 }
 
@@ -28,13 +29,15 @@ function fmtPhone(raw: string) {
 function parseCSV(text: string): ParsedPlayer[] {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
   if (lines.length < 2) return []
-  const headers = lines[0].split(',').map(h => h.trim())
-  const idx = (name: string) => headers.findIndex(h => h.toLowerCase() === name.toLowerCase())
-  const iFirst = idx('First Name'), iLast = idx('Last Name'), iDOB = idx('Birthdate')
-  const iP1First = idx('Parent One First Name'), iP1Last = idx('Parent One Last Name')
-  const iP1Email = idx('Parent One Email'), iP1Phone = idx('Parent One Phone Number')
-  const iEC1First = idx('Emergency Contact One First Name'), iEC1Last = idx('Emergency Contact One Last Name')
-  const iEC1Phone = idx('Emergency Contact One Phone Number')
+  const headers = lines[0].split(',').map(h => h.replace(/^\uFEFF/, '').trim())
+  const idx = (...names: string[]) => headers.findIndex(h => names.some(n => h.toLowerCase() === n.toLowerCase()))
+  const iFirst = idx('First Name'), iLast = idx('Last Name'), iDOB = idx('Birthdate', 'DOB'), iNum = idx('#')
+  const iP1First = idx('Parent One First Name'), iP1Last = idx('Parent One Last Name'), iP1Name = idx('Parent Name')
+  const iP1Email = idx('Parent One Email', 'Parent Email'), iP1Phone = idx('Parent One Phone Number', 'Parent Phone')
+  const iP2First = idx('Parent Two First Name'), iP2Last = idx('Parent Two Last Name'), iP2Name = idx('Parent 2 Name')
+  const iP2Email = idx('Parent Two Email', 'Parent 2 Email'), iP2Phone = idx('Parent Two Phone Number', 'Parent 2 Phone')
+  const iEC1First = idx('Emergency Contact One First Name'), iEC1Last = idx('Emergency Contact One Last Name'), iECName = idx('Emergency Contact')
+  const iEC1Phone = idx('Emergency Contact One Phone Number', 'Emergency Phone')
 
   const players: ParsedPlayer[] = []
   for (let i = 1; i < lines.length; i++) {
@@ -49,10 +52,12 @@ function parseCSV(text: string): ParsedPlayer[] {
     const fn = get(iFirst), ln = get(iLast)
     if (!fn && !ln) continue
     players.push({
-      first_name: fn, last_name: ln, dob: get(iDOB) || null,
-      parent_name: [get(iP1First), get(iP1Last)].filter(Boolean).join(' ') || null,
+      first_name: fn, last_name: ln, dob: get(iDOB) || null, number: get(iNum) || null,
+      parent_name: [get(iP1First), get(iP1Last)].filter(Boolean).join(' ') || get(iP1Name) || null,
       parent_phone: fmtPhone(get(iP1Phone)), parent_email: get(iP1Email) || null,
-      emergency_contact: [get(iEC1First), get(iEC1Last)].filter(Boolean).join(' ') || null,
+      parent2_name: [get(iP2First), get(iP2Last)].filter(Boolean).join(' ') || get(iP2Name) || null,
+      parent2_phone: fmtPhone(get(iP2Phone)), parent2_email: get(iP2Email) || null,
+      emergency_contact: [get(iEC1First), get(iEC1Last)].filter(Boolean).join(' ') || get(iECName) || null,
       emergency_phone: fmtPhone(get(iEC1Phone)),
     })
   }
@@ -108,6 +113,8 @@ export default function TeamsPage() {
   const [importFileName, setImportFileName]   = useState('')
   const [importing, setImporting]             = useState(false)
   const [importResult, setImportResult]       = useState<{ imported: number; skipped: number } | null>(null)
+  const [importMode, setImportMode]         = useState<'add' | 'update'>('add')
+  const [updateResult, setUpdateResult]       = useState<{ updated: number; notFound: string[] } | null>(null)
   const importFileRef = useRef<HTMLInputElement>(null)
 
   // Export
@@ -290,17 +297,47 @@ export default function TeamsPage() {
 
   function openImportModal() {
     setImportParsed(null); setImportFileName(''); setImportNewTeam('')
-    setImportResult(null)
+    setImportResult(null); setUpdateResult(null); setImportMode('add')
     if (teams.length) setImportTeamId(teams[0].id)
     setShowImportModal(true)
   }
 
   function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
-    setImportFileName(file.name); setImportResult(null)
+    setImportFileName(file.name); setImportResult(null); setUpdateResult(null)
     const reader = new FileReader()
     reader.onload = ev => setImportParsed(parseCSV(ev.target?.result as string))
     reader.readAsText(file)
+  }
+
+  function findRosterMatch(p: ParsedPlayer): Player | null {
+    const key = (s: string) => s.trim().toLowerCase()
+    let matches = playersForTeam(importTeamId).filter(x => key(x.first_name) === key(p.first_name) && key(x.last_name) === key(p.last_name))
+    if (matches.length > 1 && p.dob) matches = matches.filter(x => x.dob === p.dob)
+    return matches.length === 1 ? matches[0] : null
+  }
+
+  async function handleBulkUpdate() {
+    if (!importParsed) return
+    setImporting(true)
+    let updated = 0
+    const notFound: string[] = []
+    for (const p of importParsed) {
+      const m = findRosterMatch(p)
+      if (!m) { notFound.push(`${p.first_name} ${p.last_name}`); continue }
+      const changes: Record<string, string> = {}
+      const fields = ['number', 'parent_name', 'parent_phone', 'parent_email', 'parent2_name', 'parent2_phone', 'parent2_email', 'emergency_contact', 'emergency_phone'] as const
+      for (const f of fields) if (p[f]) changes[f] = p[f] as string
+      try {
+        await upsertPlayer({ id: m.id, first_name: m.first_name, last_name: m.last_name, ...changes })
+        updated++
+      } catch { notFound.push(`${p.first_name} ${p.last_name} (save failed)`) }
+    }
+    setUpdateResult({ updated, notFound })
+    setImportParsed(null); setImportFileName('')
+    if (importFileRef.current) importFileRef.current.value = ''
+    getPlayers().then(setPlayers)
+    setImporting(false)
   }
 
   async function handleImport() {
@@ -742,6 +779,20 @@ export default function TeamsPage() {
       {showImportModal && (
         <Modal title="Import Players" onClose={() => { setShowImportModal(false); setImportParsed(null); setImportResult(null) }}>
           <div className="flex flex-col gap-4">
+            <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: '#E3DFD6' }}>
+              {(['add', 'update'] as const).map(m => (
+                <button key={m} onClick={() => { setImportMode(m); setImportNewTeam(''); setImportParsed(null); setImportFileName(''); setImportResult(null); setUpdateResult(null); if (importFileRef.current) importFileRef.current.value = '' }}
+                  className="flex-1 py-2 text-xs font-semibold uppercase tracking-wider"
+                  style={{ background: importMode === m ? '#FE5A01' : '#fff', color: importMode === m ? '#fff' : '#6F6B62' }}>
+                  {m === 'add' ? 'Add New Players' : 'Update Existing'}
+                </button>
+              ))}
+            </div>
+            {importMode === 'update' && (
+              <p className="text-xs" style={{ color: '#6F6B62' }}>
+                Matches each row to a player already on the selected team by first + last name, and updates only the columns that have a value. Blank cells are left alone. Nobody is added or removed.
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold uppercase tracking-wider block mb-1" style={{ color: '#6F6B62' }}>Existing Team</label>
@@ -761,6 +812,7 @@ export default function TeamsPage() {
                   className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none"
                   style={{ borderColor: '#E3DFD6' }}
                   placeholder="e.g. U11 Boys"
+                  disabled={importMode === 'update'}
                   value={importNewTeam}
                   onChange={e => setImportNewTeam(e.target.value)}
                 />
@@ -779,12 +831,30 @@ export default function TeamsPage() {
 
             {importParsed && importParsed.length > 0 && (
               <div className="rounded-xl max-h-40 overflow-y-auto" style={{ background: '#F6F3EE' }}>
-                {importParsed.map((p, i) => (
-                  <div key={i} className="flex justify-between px-3 py-1.5 text-sm border-b" style={{ borderColor: '#E3DFD6' }}>
-                    <span style={{ color: '#0A0A0A' }}>{p.first_name} {p.last_name}</span>
-                    <span style={{ color: '#6F6B62' }}>{p.dob ?? '—'}</span>
-                  </div>
-                ))}
+                {importParsed.map((p, i) => {
+                  const matched = importMode === 'update' ? !!findRosterMatch(p) : null
+                  return (
+                    <div key={i} className="flex justify-between px-3 py-1.5 text-sm border-b" style={{ borderColor: '#E3DFD6' }}>
+                      <span style={{ color: '#0A0A0A' }}>{p.first_name} {p.last_name}</span>
+                      {matched === null
+                        ? <span style={{ color: '#6F6B62' }}>{p.dob ?? '—'}</span>
+                        : <span style={{ color: matched ? '#2F8F54' : '#E05A3A' }}>{matched ? 'will update' : 'not found'}</span>}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {updateResult && (
+              <div className="rounded-xl p-3" style={{ background: updateResult.notFound.length ? '#FFF8EC' : '#F0FAF4' }}>
+                <div className="font-bold text-center" style={{ fontFamily: "'Barlow Condensed', sans-serif", color: '#2F8F54', fontSize: 18 }}>
+                  ✓ {updateResult.updated} updated
+                </div>
+                {updateResult.notFound.length > 0 && (
+                  <p className="text-xs mt-1" style={{ color: '#D98E04' }}>
+                    Not updated: {updateResult.notFound.join(', ')}
+                  </p>
+                )}
               </div>
             )}
 
@@ -800,16 +870,17 @@ export default function TeamsPage() {
               <button onClick={() => { setShowImportModal(false); setImportParsed(null); setImportResult(null) }}
                 className="flex-1 py-3 rounded-xl text-sm font-semibold uppercase border"
                 style={{ borderColor: '#E3DFD6', color: '#6F6B62' }}>
-                {importResult ? 'Done' : 'Cancel'}
+                {importResult || updateResult ? 'Done' : 'Cancel'}
               </button>
               {importParsed && importParsed.length > 0 && (
                 <button
-                  onClick={handleImport}
+                  onClick={importMode === 'update' ? handleBulkUpdate : handleImport}
                   disabled={importing || (!importTeamId && !importNewTeam.trim())}
                   className="flex-1 py-3 rounded-xl text-sm font-semibold uppercase text-white disabled:opacity-50"
                   style={{ background: '#FE5A01' }}
                 >
-                  {importing ? 'Importing…' : `Import ${importParsed.length}`}
+                  {importing ? (importMode === 'update' ? 'Updating…' : 'Importing…')
+                    : importMode === 'update' ? `Update ${importParsed.filter(p => findRosterMatch(p)).length} of ${importParsed.length}` : `Import ${importParsed.length}`}
                 </button>
               )}
             </div>
