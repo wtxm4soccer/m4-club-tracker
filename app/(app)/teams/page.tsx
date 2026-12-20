@@ -8,7 +8,7 @@ import {
   getTeams, getPlayers, upsertTeam, deleteTeam, uploadTeamMascot,
   upsertPlayer, seedPlayerDocuments, seedPlayerApparel, addPlayerToTeam,
 } from '@/lib/supabase/queries'
-import { getPlayerApparel } from '@/lib/supabase/player-detail-queries'
+import { getPlayerApparel, getDocumentsForPlayers, upsertDocument } from '@/lib/supabase/player-detail-queries'
 import Modal from '@/components/Modal'
 import PlayerForm from '@/components/PlayerForm'
 
@@ -166,11 +166,27 @@ export default function TeamsPage() {
 
   async function handleSendDocPacketToAll(team: Team) {
     if (!team.docuseal_template_id) { alert('No DocuSeal template linked to this team. Edit the team to add one.'); return }
-    const eligible = playersForTeam(team.id).filter(p => p.status === 'Confirmed' && p.parent_email)
-    if (!eligible.length) { alert('No confirmed players with a parent email on file.'); return }
-    if (!confirm(`Send the document packet to ${eligible.length} player${eligible.length > 1 ? 's' : ''}?`)) return
+    const confirmed = playersForTeam(team.id).filter(p => p.status === 'Confirmed' && p.parent_email)
+    if (!confirmed.length) { alert('No confirmed players with a parent email on file.'); return }
     setSendingPacketTeamId(team.id)
+    let docs: Awaited<ReturnType<typeof getDocumentsForPlayers>> = []
+    try { docs = await getDocumentsForPlayers(confirmed.map(p => p.id)) }
+    catch { setSendingPacketTeamId(null); alert('Could not check document status. Try again.'); return }
+    // Already got the packet = any document marked sent or signed
+    const alreadyHave = new Set(docs.filter(d => d.status === 'sent' || d.status === 'signed').map(d => d.player_id))
+    const eligible = confirmed.filter(p => !alreadyHave.has(p.id))
+    const skipped = confirmed.length - eligible.length
+    if (!eligible.length) {
+      setSendingPacketTeamId(null)
+      alert(`Everyone is already covered. All ${confirmed.length} confirmed player${confirmed.length > 1 ? 's' : ''} with a parent email have been sent or have signed.`)
+      return
+    }
+    if (!confirm(`Send the document packet to ${eligible.length} player${eligible.length > 1 ? 's' : ''}?${skipped ? `\n\n${skipped} already sent or signed will be skipped.` : ''}`)) {
+      setSendingPacketTeamId(null)
+      return
+    }
     let sent = 0
+    const today = new Date().toISOString().slice(0, 10)
     for (const p of eligible) {
       try {
         const res = await fetch('/api/docuseal/send', {
@@ -184,11 +200,20 @@ export default function TeamsPage() {
             parentEmail: p.parent_email,
           }),
         })
-        if (res.ok) sent++
+        if (res.ok) {
+          sent++
+          const data = await res.json().catch(() => null)
+          const submissionId = String(data?.[0]?.submission_id ?? data?.id ?? '')
+          for (const docType of ['Waiver', 'Medical Release', 'Family Code of Conduct', 'Player Participation'] as const) {
+            try {
+              await upsertDocument({ player_id: p.id, doc_type: docType, status: 'sent', date_sent: today, date_signed: null, external_id: submissionId })
+            } catch { /* packet was sent; status tracking is best-effort */ }
+          }
+        }
       } catch { /* continue on individual failures */ }
     }
     setSendingPacketTeamId(null)
-    setPacketMsg(prev => ({ ...prev, [team.id]: `✓ Sent to ${sent} of ${eligible.length}` }))
+    setPacketMsg(prev => ({ ...prev, [team.id]: `✓ Sent to ${sent} of ${eligible.length}${skipped ? ` (${skipped} skipped)` : ''}` }))
     setTimeout(() => setPacketMsg(prev => ({ ...prev, [team.id]: '' })), 5000)
   }
 

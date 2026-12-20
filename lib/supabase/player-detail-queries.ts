@@ -11,6 +11,17 @@ export async function getPlayerDocuments(playerId: string): Promise<Document[]> 
   return data ?? []
 }
 
+export async function getDocumentsForPlayers(playerIds: string[]): Promise<Document[]> {
+  if (!playerIds.length) return []
+  const supabase = createClient()
+  const { data, error } = await supabase
+    .from('documents')
+    .select('*')
+    .in('player_id', playerIds)
+  if (error) throw error
+  return data ?? []
+}
+
 export async function upsertDocument(doc: Partial<Document> & { player_id: string; doc_type: string }) {
   const supabase = createClient()
   const { data, error } = await supabase
