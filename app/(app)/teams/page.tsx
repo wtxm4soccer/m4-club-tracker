@@ -186,6 +186,7 @@ export default function TeamsPage() {
       return
     }
     let sent = 0
+    const failures: string[] = []
     const today = new Date().toISOString().slice(0, 10)
     for (const p of eligible) {
       try {
@@ -209,12 +210,23 @@ export default function TeamsPage() {
               await upsertDocument({ player_id: p.id, doc_type: docType, status: 'sent', date_sent: today, date_signed: null, external_id: submissionId })
             } catch { /* packet was sent; status tracking is best-effort */ }
           }
+        } else {
+          const err = await res.json().catch(() => null)
+          failures.push(`${p.first_name} ${p.last_name}: ${typeof err?.error === 'string' ? err.error : JSON.stringify(err?.error ?? res.status)}`)
         }
-      } catch { /* continue on individual failures */ }
+      } catch (e) {
+        failures.push(`${p.first_name} ${p.last_name}: ${e instanceof Error ? e.message : 'network error'}`)
+      }
     }
     setSendingPacketTeamId(null)
-    setPacketMsg(prev => ({ ...prev, [team.id]: `✓ Sent to ${sent} of ${eligible.length}${skipped ? ` (${skipped} skipped)` : ''}` }))
-    setTimeout(() => setPacketMsg(prev => ({ ...prev, [team.id]: '' })), 5000)
+    const summary = `Sent to ${sent} of ${eligible.length}${skipped ? ` (${skipped} skipped)` : ''}`
+    if (failures.length) {
+      setPacketMsg(prev => ({ ...prev, [team.id]: `⚠ ${summary}. ${failures.length} failed.` }))
+      alert(`${summary}.\n\n${failures.length} failed:\n${failures.slice(0, 5).join('\n')}${failures.length > 5 ? '\n…' : ''}`)
+    } else {
+      setPacketMsg(prev => ({ ...prev, [team.id]: `✓ ${summary}` }))
+      setTimeout(() => setPacketMsg(prev => ({ ...prev, [team.id]: '' })), 8000)
+    }
   }
 
   async function handleArchiveTeam(team: Team) {
