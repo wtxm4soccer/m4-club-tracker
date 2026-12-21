@@ -166,8 +166,9 @@ export default function TeamsPage() {
 
   async function handleSendDocPacketToAll(team: Team) {
     if (!team.docuseal_template_id) { alert('No DocuSeal template linked to this team. Edit the team to add one.'); return }
-    const confirmed = playersForTeam(team.id).filter(p => p.status === 'Confirmed' && p.parent_email)
-    if (!confirmed.length) { alert('No confirmed players with a parent email on file.'); return }
+    // Anyone still on the roster (not Not Selected / Declined / Archived) with a parent email
+    const confirmed = playersForTeam(team.id).filter(p => ACTIVE_STATUSES.includes(p.status) && p.parent_email)
+    if (!confirmed.length) { alert('No players on this team with a parent email on file.'); return }
     setSendingPacketTeamId(team.id)
     let docs: Awaited<ReturnType<typeof getDocumentsForPlayers>> = []
     try { docs = await getDocumentsForPlayers(confirmed.map(p => p.id)) }
@@ -178,7 +179,7 @@ export default function TeamsPage() {
     const skipped = confirmed.length - eligible.length
     if (!eligible.length) {
       setSendingPacketTeamId(null)
-      alert(`Everyone is already covered. All ${confirmed.length} confirmed player${confirmed.length > 1 ? 's' : ''} with a parent email have been sent or have signed.`)
+      alert(`Everyone is already covered. All ${confirmed.length} player${confirmed.length > 1 ? 's' : ''} with a parent email have been sent or have signed.`)
       return
     }
     if (!confirm(`Send the document packet to ${eligible.length} player${eligible.length > 1 ? 's' : ''}?${skipped ? `\n\n${skipped} already sent or signed will be skipped.` : ''}`)) {
