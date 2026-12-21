@@ -230,6 +230,49 @@ export default function TeamsPage() {
     }
   }
 
+  async function handleResendPacketToAll(team: Team) {
+    const roster = playersForTeam(team.id).filter(p => ACTIVE_STATUSES.includes(p.status))
+    setSendingPacketTeamId(team.id)
+    let docs: Awaited<ReturnType<typeof getDocumentsForPlayers>> = []
+    try { docs = await getDocumentsForPlayers(roster.map(p => p.id)) }
+    catch { setSendingPacketTeamId(null); alert('Could not check document status. Try again.'); return }
+    const signedPlayers = new Set(docs.filter(d => d.status === 'signed').map(d => d.player_id))
+    // One submission per player that was sent and isn't fully signed
+    const targets = new Map<string, string>() // submissionId -> player name
+    for (const d of docs) {
+      if (d.status === 'sent' && d.external_id && !signedPlayers.has(d.player_id) && !targets.has(d.external_id)) {
+        const p = roster.find(x => x.id === d.player_id)
+        if (p) targets.set(d.external_id, `${p.first_name} ${p.last_name}`)
+      }
+    }
+    if (!targets.size) { setSendingPacketTeamId(null); alert('No outstanding packets to resend. Everyone is either unsent or signed.'); return }
+    if (!confirm(`Re-send the packet email to ${targets.size} famil${targets.size > 1 ? 'ies' : 'y'} who haven't signed? Anyone who already signed in DocuSeal is skipped automatically.`)) { setSendingPacketTeamId(null); return }
+    let resent = 0, alreadySigned = 0
+    const failures: string[] = []
+    for (const [submissionId, name] of Array.from(targets.entries())) {
+      try {
+        const res = await fetch('/api/docuseal/resend', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ submissionId }),
+        })
+        const data = await res.json().catch(() => null)
+        if (!res.ok) failures.push(`${name}: ${JSON.stringify(data?.error ?? res.status)}`)
+        else if (data?.result === 'already_signed') alreadySigned++
+        else resent++
+      } catch (e) { failures.push(`${name}: ${e instanceof Error ? e.message : 'network error'}`) }
+    }
+    setSendingPacketTeamId(null)
+    const summary = `Re-sent to ${resent}${alreadySigned ? `, ${alreadySigned} already signed` : ''}`
+    if (failures.length) {
+      setPacketMsg(prev => ({ ...prev, [team.id]: `⚠ ${summary}. ${failures.length} failed.` }))
+      alert(`${summary}.\n\n${failures.length} failed:\n${failures.slice(0, 5).join('\n')}`)
+    } else {
+      setPacketMsg(prev => ({ ...prev, [team.id]: `✓ ${summary}` }))
+      setTimeout(() => setPacketMsg(prev => ({ ...prev, [team.id]: '' })), 8000)
+    }
+  }
+
   async function handleArchiveTeam(team: Team) {
     const action = team.is_archived ? 'unarchive' : 'archive'
     if (!confirm(`${action === 'archive' ? 'Archive' : 'Unarchive'} ${team.name}?`)) return
@@ -631,6 +674,14 @@ export default function TeamsPage() {
                         style={{ borderColor: '#2C3A52', color: '#2C3A52' }}
                       >
                         {sendingPacketTeamId === team.id ? 'Sending…' : '📄 Send Doc Packet to All'}
+                      </button>
+                      <button
+                        onClick={() => handleResendPacketToAll(team)}
+                        disabled={sendingPacketTeamId === team.id}
+                        className="w-full mt-2 py-2 rounded-lg text-xs font-semibold uppercase tracking-wider border disabled:opacity-50"
+                        style={{ borderColor: '#2C3A52', color: '#2C3A52' }}
+                      >
+                        🔔 Resend to Unsigned
                       </button>
                       {packetMsg[team.id] && (
                         <p className="text-xs text-center mt-1 font-semibold" style={{ color: '#2F8F54' }}>
