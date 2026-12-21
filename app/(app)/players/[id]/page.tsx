@@ -558,29 +558,6 @@ function DocumentsTab({
 
   const canSend = !!team?.docuseal_template_id && !!player.parent_email
 
-  const submissionId = documents.find(d => d.status === 'sent' && d.external_id)?.external_id ?? null
-  const [resending, setResending] = useState(false)
-  const [resendMsg, setResendMsg] = useState('')
-  async function handleResend() {
-    if (!submissionId) return
-    setResending(true); setResendMsg('')
-    try {
-      const res = await fetch('/api/docuseal/resend', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ submissionId }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(JSON.stringify(data.error))
-      setResendMsg(data.result === 'already_signed'
-        ? 'Parent has already signed in DocuSeal, nothing to resend.'
-        : `✓ Reminder re-sent to ${player.parent_email}`)
-    } catch (e) {
-      setResendMsg(`Failed to resend: ${e instanceof Error ? e.message : 'unknown error'}`)
-    }
-    setResending(false)
-  }
-
   return (
     <div className="flex flex-col gap-3">
       {/* Send Packet button */}
@@ -606,19 +583,6 @@ function DocumentsTab({
         >
           {sending ? 'Sending…' : 'Send Document Packet'}
         </button>
-        {submissionId && (
-          <>
-            <button
-              onClick={handleResend}
-              disabled={resending}
-              className="w-full mt-2 py-2.5 rounded-lg text-sm font-semibold uppercase tracking-wider border disabled:opacity-40"
-              style={{ borderColor: '#2C3A52', color: '#2C3A52' }}
-            >
-              {resending ? 'Resending…' : 'Resend to Parent'}
-            </button>
-            {resendMsg && <p className="text-xs mt-2 text-center font-semibold" style={{ color: '#6F6B62' }}>{resendMsg}</p>}
-          </>
-        )}
       </div>
 
       {DOC_TYPES.map(docType => {
