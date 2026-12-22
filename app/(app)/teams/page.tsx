@@ -191,7 +191,7 @@ export default function TeamsPage() {
     const today = new Date().toISOString().slice(0, 10)
     for (const p of eligible) {
       try {
-        const res = await fetch('/api/docuseal/send', {
+        const send = () => fetch('/api/docuseal/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -202,6 +202,13 @@ export default function TeamsPage() {
             parentEmail: p.parent_email,
           }),
         })
+        // Space out sends; retry once only when rate limited (nothing was created, so no duplicates)
+        await new Promise(r => setTimeout(r, 1000))
+        let res = await send()
+        if (res.status === 429) {
+          await new Promise(r => setTimeout(r, 5000))
+          res = await send()
+        }
         if (res.ok) {
           sent++
           const data = await res.json().catch(() => null)

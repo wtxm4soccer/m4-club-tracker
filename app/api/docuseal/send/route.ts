@@ -38,7 +38,10 @@ export async function POST(req: NextRequest) {
     body: JSON.stringify(body),
   })
 
-  const data = await res.json()
+  // Error responses (e.g. rate limiting) aren't always JSON; keep the real status either way
+  const text = await res.text()
+  let data
+  try { data = JSON.parse(text) } catch { data = text }
   if (!res.ok) return NextResponse.json({ error: data }, { status: res.status })
   return NextResponse.json(data)
 }
