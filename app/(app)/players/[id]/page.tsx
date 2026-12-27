@@ -834,7 +834,7 @@ function AssessmentsTab({
   )
 }
 
-const SIZES = ['YS', 'YM', 'YL', 'S', 'M', 'L', 'XL', 'XXL']
+const SIZES = ['YXS', 'YS', 'YM', 'YL', 'S', 'M', 'L', 'XL', 'XXL']
 
 // ─── Apparel Tab ──────────────────────────────────────────────────────────────
 function ApparelTab({
